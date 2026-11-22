@@ -252,6 +252,7 @@
     <h1><span class="brand-mark">영</span> 논서술형 평가 도우미 <small>영쌤클래스</small></h1>
     <span class="subtitle">AI 보조 채점 · 의미 중심 평가 · 교사가 결정</span>
     <div class="header-right">
+      <button type="button" class="btn btn-secondary btn-small" data-open-guide title="사용 설명 영상 보기">▶ 사용 설명 영상</button>
       <span id="user-chip" class="user-chip" style="display:none;"></span>
       <span id="api-status-indicator" class="badge badge-amber">연결 설정</span>
       <button id="logout-btn" class="btn btn-ghost btn-small" style="display:none; color:#fff; border-color:rgba(255,255,255,.4);" onclick="logout()">로그아웃</button>
@@ -274,6 +275,7 @@
       <a href="privacy.html" target="_blank">개인정보 처리 안내</a>
     </p>
     <button class="btn btn-secondary" onclick="startDemo()">샘플 평가 둘러보기 →</button>
+    <button type="button" class="btn btn-secondary" data-open-guide>▶ 사용 설명 영상 보기</button>
     <div class="intro-steps"><span><b>01</b> 문항과 기준</span><span><b>02</b> 답안 등록</span><span><b>03</b> AI 초안</span><span><b>04</b> 교사 확정</span></div>
     <div id="login-error" class="info-box warn" style="display:none; text-align:left; margin-top:16px;"></div>
   </div>
@@ -479,5 +481,6 @@
 <script src="quality-core.js?v=4.4.0"></script>
 <script src="quality-test.js?v=4.4.0"></script>
 <script src="boot.js?v=4.4.0"></script>
+<script src="guide-video.js?v=4.4.0"></script>
 </body>
 </html>
