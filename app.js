@@ -12,7 +12,8 @@ const CONFIG = {
 // 저장 키 (localStorage)
 const LS = {
   GRANTED_SCOPES: 'eg_granted_scopes', TOKEN: 'eg_token', TOKEN_EXP: 'eg_token_exp', USER: 'eg_user', LOGGED_BEFORE: 'eg_logged_before',
-  SHEET_ID: 'eg_sheet_id', GEMINI_KEY: 'eg_gemini_key', MODEL: 'eg_model', SPEED: 'eg_speed'
+  SHEET_ID: 'eg_sheet_id', GEMINI_KEY: 'eg_gemini_key', MODEL: 'eg_model', SPEED: 'eg_speed',
+  PROVIDER: 'eg_provider', CLAUDE_KEY: 'eg_claude_key', CLAUDE_MODEL: 'eg_claude_model'   // 사용할 AI 선택 · Claude 키·모델 (이 브라우저에만 저장)
 };
 
 /* ============================================================
@@ -39,6 +40,70 @@ const MODELS = [   // 순서 = 화면의 추천 순서 (추천 / 신뢰도 우�
   { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', desc: '무료 키로 학생이 많을 때 좋습니다. 품질은 Flash보다 약간 낮습니다.' },
   { id: 'gemini-3.1-pro-preview', name: 'Gemini 3.1 Pro', desc: '가장 정밀하지만 느리고 비쌉니다. 몇 명만 다시 확인할 때 쓰세요.' }
 ];
+/* ============================================================
+   영쌤클래스 Claude 모델 표준 (2026-11-29) — 다른 앱에도 이 블록을 그대로 복사
+   · 브라우저에서 직접 호출하므로 anthropic-dangerous-direct-browser-access 헤더가 필요하다.
+   · 최신 Claude 모델은 temperature·top_p를 보내면 400으로 거절하므로 보내지 않는다.
+   · 생각(thinking)이 기본으로 켜져 있어 답이 여러 조각으로 온다 — type이 'text'인 조각만 이어 붙인다.
+     max_tokens에는 생각 분량도 포함되므로 넉넉히 준다.
+   · 새 모델이 나오면 list·default만 갱신한다.
+   ============================================================ */
+const CLAUDE = {
+  list: [   // 순서 = 화면의 추천 순서 (추천 / 저비용 / 정밀·고비용)
+    { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', desc: '대부분의 채점에 알맞습니다. 품질과 비용의 균형이 좋습니다.' },
+    { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', desc: '가장 저렴하고 빠릅니다. 학생이 많을 때 좋습니다.' },
+    { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', desc: '가장 정밀하지만 비용이 Sonnet의 두 배입니다. 몇 명만 다시 확인할 때 쓰세요.' }
+  ],
+  default: 'claude-sonnet-5-5',
+  url: 'https://api.anthropic.com/v1/messages',
+  modelsUrl: 'https://api.anthropic.com/v1/models?limit=100',
+  version: '2023-06-01',
+  jsonNote: '응답은 JSON만 출력하세요. 코드블록(```)이나 설명 문장을 붙이지 마세요.'
+};
+const isClaudeModel = m => /^claude/i.test(m || '');
+function claudeHeaders(apiKey) {
+  return { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': CLAUDE.version, 'anthropic-dangerous-direct-browser-access': 'true' };
+}
+// Gemini 요청의 parts([{text}, {inlineData:{mimeType,data}}])를 Claude의 content로 바꿈 — PDF는 document, 사진은 image
+function toClaudeContent(parts) {
+  if (typeof parts === 'string') return parts;
+  return (parts || []).map(x => {
+    const d = x.inlineData || x.inline_data;
+    if (!d) return { type: 'text', text: x.text || '' };
+    const mime = d.mimeType || d.mime_type || '';
+    return { type: mime === 'application/pdf' ? 'document' : 'image', source: { type: 'base64', media_type: mime, data: d.data } };
+  }).filter(b => b.type !== 'text' || b.text);
+}
+// 한 번 호출 — HTTP 오류도 던지지 않고 { code, raw, text, why, retrySec, body }로 돌려준다 (네트워크 오류·시간 초과만 던짐)
+async function claudeRequest(apiKey, model, content, maxTokens, signal) {
+  const res = await fetch(CLAUDE.url, { method: 'POST', signal, headers: claudeHeaders(apiKey),
+    body: JSON.stringify({ model, max_tokens: maxTokens || 16000, messages: [{ role: 'user', content: toClaudeContent(content) }] }) });
+  let body = {}; try { body = await res.json(); } catch {}
+  const err = (body && body.error) || {};
+  return { code: res.status, body, raw: err.message || '', type: err.type || '', why: body.stop_reason || '',
+    retrySec: Math.ceil(parseFloat(res.headers.get('retry-after'))) || 0,
+    text: (body.content || []).filter(b => b.type === 'text').map(b => b.text || '').join('').trim() };
+}
+const claudeNoCredit = r => /credit balance|billing/i.test(r.raw || '');
+function claudeErrorKo(r, model) {
+  const c = r.code;
+  if (c === 404) return '모델(' + model + ')을 찾을 수 없습니다. 설정에서 다른 모델을 선택하세요.';
+  if (claudeNoCredit(r)) return 'Claude API 크레딧이 부족합니다. Claude Console(platform.claude.com)의 결제 화면에서 잔액을 확인하거나, 설정에서 Gemini로 바꿔 이어서 진행하세요.';
+  if (c === 401 || c === 403) return 'Claude API 키를 확인하세요 (' + c + ').';
+  if (c === 429) return 'Claude 사용 한도를 넘었습니다 (429). 잠시 후 다시 시도하세요.';
+  if (c === 413) return '보낸 내용이 너무 큽니다 (413). 답안 PDF를 나누어 주세요.';
+  if (c === 529 || c >= 500) return 'AI 서버가 일시적으로 혼잡합니다 (' + c + '). 잠시 후 다시 시도하세요.';
+  return 'AI 호출 실패 (' + c + ') ' + (r.raw || '').slice(0, 160);
+}
+// Claude는 JSON 전용 응답 모드를 쓰지 않으므로, 코드블록이나 앞뒤 설명이 붙어도 JSON만 골라 읽는다. 못 읽으면 undefined.
+function parseAiJson(text) {
+  const t = String(text || '').trim(), tries = [t, t.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')];
+  const a = t.search(/[{[]/), b = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
+  if (a >= 0 && b > a) tries.push(t.slice(a, b + 1));
+  for (const x of tries) { try { return JSON.parse(x); } catch {} }
+  return undefined;
+}
+
 const SPEEDS = [
   { id: 'turbo', name: '연속 처리 (유료 API)', desc: '순차 처리하며 학생 사이에 추가 대기하지 않습니다. 한도 오류 시 자동 대기합니다.' },
   { id: 'normal', name: '빠르게 (유료 API 권장)', desc: '한 명씩 3~4초 간격으로 채점합니다.' },
@@ -230,12 +295,12 @@ function renderSheetCreationIssue(issue) {
   const safeMessage = v => {
     let text = String(v || '');
     const secrets = [state.token];
-    try { secrets.push(getGeminiKey(), getPickerKey()); } catch {}
+    try { secrets.push(getGeminiKey(), getClaudeKey(), getPickerKey()); } catch {}
     for (const secret of secrets) if (secret) text = text.split(secret).join('[인증정보 제외]');
     return text.replace(/Bearer\s+\S+/gi,'Bearer [제외]').replace(/https?:\/\/[^\s<>]+/g,'[주소 제외]').replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,'[이메일 제외]').replace(/[A-Za-z0-9_-]{40,}/g,'[식별자 제외]').slice(0,1500);
   };
   const safeCode = v => String(v || '').replace(/[^a-zA-Z0-9_ .:()[\]\/-]/g, '').slice(0,180);
-  createNewSheet.diagnostic = ['essay-grading 4.4.0', '단계: 새 스프레드시트 생성', 'HTTP: ' + (issue.http || '요청 전/응답 없음'), '상태: ' + safeCode(issue.status), '분류: ' + safeCode(issue.kind), '이유: ' + issue.reasons.map(safeCode).join(', '), '필드: ' + issue.fields.map(safeCode).join(', '), 'Google 설명: ' + safeMessage(issue.message), '시트 생성 권한: ' + ({true:'허용 기록 있음',false:'미허용',null:'이전 로그인 · 확인 필요'})[String(grantedSheetPermission())]].join('\n');
+  createNewSheet.diagnostic = ['essay-grading 4.5.0', '단계: 새 스프레드시트 생성', 'HTTP: ' + (issue.http || '요청 전/응답 없음'), '상태: ' + safeCode(issue.status), '분류: ' + safeCode(issue.kind), '이유: ' + issue.reasons.map(safeCode).join(', '), '필드: ' + issue.fields.map(safeCode).join(', '), 'Google 설명: ' + safeMessage(issue.message), '시트 생성 권한: ' + ({true:'허용 기록 있음',false:'미허용',null:'이전 로그인 · 확인 필요'})[String(grantedSheetPermission())]].join('\n');
   $('connect-status').innerHTML = `<div class="info-box" role="alert"><strong>${escapeHtml(issue.title)}</strong><p>${escapeHtml(issue.action)}</p>${['scope','auth','unknown'].includes(issue.kind)?`<button class="btn btn-primary" onclick="login(false, true)">Google 로그인·파일 권한 다시 확인</button>`:''}<details style="margin-top:12px"><summary>진단 내용 (계정·키 제외)</summary><pre style="white-space:pre-wrap">${escapeHtml(createNewSheet.diagnostic)}</pre><button class="btn btn-secondary" onclick="copySheetCreationDiagnostic()">진단 내용 복사</button></details></div>`;
 }
 async function copySheetCreationDiagnostic() {
@@ -357,6 +422,12 @@ function disconnectSheet() {
    설정 — Gemini API 키 / 모델 / 속도
    ============================================================ */
 function getGeminiKey() { return localStorage.getItem(LS.GEMINI_KEY) || ''; }
+// 사용할 AI — 고르지 않았으면 Gemini. 두 키를 모두 저장해 두고 바꿔 쓸 수 있다.
+function getProvider() { return localStorage.getItem(LS.PROVIDER) === 'claude' ? 'claude' : 'gemini'; }
+function getClaudeKey() { return localStorage.getItem(LS.CLAUDE_KEY) || ''; }
+function getAiKey() { return getProvider() === 'claude' ? getClaudeKey() : getGeminiKey(); }      // 지금 고른 AI의 키
+function aiName() { return getProvider() === 'claude' ? 'Claude' : 'Gemini'; }
+function aiTarget(model) { return isClaudeModel(model || getModel()) ? 'Anthropic Claude API' : 'Google Gemini API'; }
 function getModel() { const m = localStorage.getItem(LS.MODEL); return MODELS.some(x => x.id === m) ? m : MODELS[0].id; }
 function getSpeed() { const s = localStorage.getItem(LS.SPEED); return SPEEDS.some(x => x.id === s) ? s : 'slow'; }
 
@@ -423,7 +494,9 @@ async function runDiagnostics() {
   lines.push('스프레드시트 ID: ' + (state.sheetId || '미연결'));
   try { const m = await getSpreadsheetMeta(); lines.push('시트 접근: OK — ' + m.properties.title + ' (탭 ' + (m.sheets || []).length + '개)'); }
   catch (e) { lines.push('시트 접근: 실패 — ' + e.message); }
+  lines.push('사용할 AI: ' + aiName());
   lines.push('Gemini API 키: ' + (getGeminiKey() ? '저장됨' : '없음'));
+  lines.push('Claude API 키: ' + (getClaudeKey() ? '저장됨' : '없음'));
   lines.push('AI 모델: ' + getModel());
   lines.push('채점 속도: ' + getSpeed());
   lines.push('Picker 준비: ' + (state.pickerReady ? 'OK' : '로딩 중/실패'));
@@ -1094,7 +1167,7 @@ function questionContextText(ev, q) {
 }
 async function requestAIDraft() {
   const ev = state.currentEvaluation, q = state.currentQuestions[state.currentQuestionIndex]; if (!q) return;
-  if (!getGeminiKey()) { showToast('설정 탭에서 Gemini API 키를 먼저 저장해 주세요'); return; }
+  if (!getAiKey()) { showToast('설정 탭에서 ' + aiName() + ' API 키를 먼저 저장해 주세요'); return; }
   if (collectRubricFromUI(false).length && !confirm('현재 작성 중인 루브릭이 있습니다. AI 초안을 받아 적용하면 화면의 내용이 대체됩니다(저장 전까지 시트는 그대로). 계속할까요?')) return;
   const area = $('ai-feedback-area');
   area.innerHTML = '<div class="ai-result-card loading-state"><span class="spinner"></span>AI가 문항 ' + q.label + '을 분석해 루브릭 초안을 만드는 중입니다… (보통 10~40초)</div>';
@@ -1129,7 +1202,7 @@ function applyAIDraft() {
 }
 async function requestAIReview() {
   const ev = state.currentEvaluation, q = state.currentQuestions[state.currentQuestionIndex]; if (!q) return;
-  if (!getGeminiKey()) { showToast('설정 탭에서 Gemini API 키를 먼저 저장해 주세요'); return; }
+  if (!getAiKey()) { showToast('설정 탭에서 ' + aiName() + ' API 키를 먼저 저장해 주세요'); return; }
   const rubric = collectRubricFromUI(false);
   if (!rubric.length) { showToast('검토할 루브릭이 없습니다. 먼저 기준을 작성해 주세요.'); return; }
   const area = $('ai-feedback-area');

@@ -6,7 +6,7 @@
 */
 (function () {
   'use strict';
-  const PC = window.ProposalCore, VER = '4.4.0';
+  const PC = window.ProposalCore, VER = '4.5.0';
   const PS = { step: 'pick', mode: 'single', stds: [], qCount: 3, total: 100, subject: '국어', grade: 4, query: '', std: null, note: '', outlines: null, outline: null, proposal: null, busy: '', error: '' };
   let DATA = null;
   const esc = s => escapeHtml(s);
@@ -286,7 +286,7 @@
   }
 
   async function open() {
-    if (!getGeminiKey()) { showToast('먼저 설정 탭에서 Gemini API 키를 저장해 주세요.'); switchTab('settings'); return; }
+    if (!getAiKey()) { showToast('먼저 설정 탭에서 ' + aiName() + ' API 키를 저장해 주세요.'); switchTab('settings'); return; }
     try { busyView('성취기준 자료를 불러오는 중…'); await loadData(); } catch (e) { closeModal(); showToast(e.message); return; }
     PS.error = ''; show(PS.proposal ? 'full' : PS.outlines ? 'outline' : 'pick');
   }
