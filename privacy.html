@@ -26,7 +26,7 @@
     <div class="date">논서술형 평가 채점 시스템 (웹앱) · 시행일 2026년 10월 19일</div>
 
     <div class="note">
-      평가 기록은 <strong>선생님 본인의 Google Drive</strong>에 저장됩니다. 개발자의 별도 데이터 저장 서버는 없습니다. AI 기능을 사용할 때에는 문항·루브릭·답안 이미지 또는 수정한 답안 텍스트가 <strong>Google Gemini API에 전송</strong>됩니다. 저장 위치와 AI 분석을 위한 전송은 별개입니다.
+      평가 기록은 <strong>선생님 본인의 Google Drive</strong>에 저장됩니다. 개발자의 별도 데이터 저장 서버는 없습니다. AI 기능을 사용할 때에는 문항·루브릭·답안 이미지 또는 수정한 답안 텍스트가 <strong>Google Gemini API(설정에서 Claude를 고른 경우 Anthropic Claude API)에 전송</strong>됩니다. 저장 위치와 AI 분석을 위한 전송은 별개입니다.
     </div>
 
     <h2>1. 수집·저장하는 정보와 위치</h2>
@@ -37,6 +37,7 @@
       <li><strong>임시저장·복구 기록</strong>: 작성 중인 평가·루브릭과 저장 성공을 확인하지 못한 채점 작업은 이 브라우저(localStorage)에 남을 수 있습니다. 복구 기록에는 학생 답안·판정이 포함됩니다. 설정의 임시 기록 삭제로 제거할 수 있습니다.</li>
       <li><strong>품질 테스트</strong>: 테스트 입력 답안·교사 기준·루브릭 사본·AI 판정은 이 브라우저에 저장하며 학생 성적 시트에는 기록하지 않습니다. 실행 시 문항·루브릭과 답안 텍스트 또는 원본 PDF 이미지가 Gemini에 전송됩니다. 교사 기준 점수·메모는 전송하지 않습니다. 결과 JSON을 내려받으면 답안과 판정, PDF 파일 ID(해당 시)가 포함되므로 보관·공유에 주의하세요. 브라우저의 테스트 기록은 설정의 임시 기록 삭제로 지울 수 있습니다.</li>
       <li><strong>Gemini API 키</strong>: 선생님이 직접 발급해 입력한 키로, 사용 중인 브라우저(localStorage)에만 저장되고 Gemini 호출 시에만 사용됩니다.</li>
+      <li><strong>Claude API 키 · 사용할 AI 선택</strong>: 설정에서 Claude를 쓰도록 고른 경우에만 저장됩니다. 사용 중인 브라우저(localStorage)에만 저장되고 Claude 호출 시에만 사용됩니다.</li>
     </ul>
 
     <h2>2. 요청하는 Google 권한</h2>
@@ -48,6 +49,7 @@
     <h2>3. 제3자 전송</h2>
     <ul>
       <li>학생 답안과 채점 지시문은 <strong>선생님의 API 키로 Google Gemini API</strong>에 전송됩니다. 이 처리는 Google의 <a href="https://ai.google.dev/gemini-api/terms" target="_blank">Gemini API 이용약관</a>을 따릅니다. 데이터 처리 조건은 사용하는 서비스·계정·요금제와 최신 약관에 따라 확인해 주세요.</li>
+      <li>설정에서 <strong>사용할 AI를 Claude로 바꾼 경우</strong>에는 같은 자료가 Google 대신 <strong>선생님의 Claude API 키로 Anthropic Claude API</strong>에 전송됩니다. 이 처리는 Anthropic의 API 약관과 개인정보 처리방침을 따르니, 사용 전에 약관과 소속 학교·교육청 지침을 확인해 주세요.</li>
       <li>그 외 어떤 서버나 서비스에도 데이터를 보내지 않습니다.</li>
     </ul>
 
